@@ -82,6 +82,31 @@ Verify before handing over: `arduino-cli compile` both sketches (Guide:
 
 ---
 
+## LoRa timing — the numbers the design has to live with
+
+`libraries/MeshProtocol/src/lora_airtime.*` implements the Semtech time-on-air
+formula, `airtime_budget.*` keeps a rolling duty-cycle account, and
+`lora_params.h` holds the IN865 and 433 MHz channel plans. All of it is native,
+unit-tested (`tests_optional/test_lora_airtime`, `test_airtime_budget`) and
+independent of which module gets bought — **airtime is a property of the
+modulation, not the carrier**.
+
+`docs/lora-timing.md` is generated from that code by `tools/lora_timing`; do not
+edit it by hand. What it shows, and what the protocol now has to answer for:
+
+- **A poll round is seconds, not milliseconds.** POLL + 7 STATUS costs 0.51 s at
+  SF7 but **3.17 s at SF10**, the spreading factor you would actually pick for
+  range. The app's **2-second minimum poll interval is physically impossible**
+  there. The interval has to be derived from SF and group size, or clamped.
+- **Relays double it.** A TTL flood re-sends the whole frame at every hop.
+- **The roster must never go on the mesh.** 141 bytes is 1.35 s at SF10. It is
+  BLE-only today and must stay that way.
+- **SOS has to pre-empt the in-flight packet**, not just jump the queue: at SF10
+  three queued STATUS frames put ten seconds in front of it.
+- **433 MHz has a bandwidth problem, not just a duty-cycle one.** India's
+  delicensed 433 band is reportedly ~10 kHz wide; **125 kHz LoRa does not fit in
+  it**. Settle this before ordering the Ra-06.
+
 ## Settled decisions — do not re-open without being asked
 
 **Toolchain: Arduino IDE with `.ino` sketches.**
