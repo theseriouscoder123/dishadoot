@@ -27,14 +27,14 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
-#include <esp_now.h>
-#include <esp_wifi.h>
 #include <esp_random.h>
 #include <Preferences.h>
 #include <TinyGPSPlus.h>
 #include <math.h>
 
 #include "frame.h"
+#include "radio.h"
+#include "radio_espnow.h"
 #include "dedup.h"
 #include "priority_queue.h"
 #include "corridor.h"
@@ -49,8 +49,6 @@ using namespace mesh;
 
 constexpr uint8_t WIFI_CHANNEL = 1;
 constexpr uint8_t GUIDE_ID = 0x01;
-constexpr size_t LINK_HDR = 1;
-constexpr size_t MAX_WIRE = LINK_HDR + MAX_FRAME_LEN;
 constexpr uint32_t WALK_TICK_MS = 200;
 constexpr uint32_t SOS_RETRY_MS = 10000;      // demo pace; the field value is ~30 s
 constexpr uint32_t SOS_ACKED_HOLD_MS = 6000;
@@ -75,7 +73,9 @@ constexpr uint32_t GPS_ENABLE_DEBOUNCE_MS = 250;
 constexpr uint32_t GPS_STALE_MS = 5000;
 constexpr uint32_t BTN_DEBOUNCE_MS = 40;
 constexpr uint32_t BTN_MULTI_PRESS_MS = 1000;
-const uint8_t BROADCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+// The transport. Swapping this for a LoRa radio is now a change of type
+// here plus a driver, rather than an edit at every send site.
+EspNowRadio radio(0, WIFI_CHANNEL);
 
 constexpr uint8_t PATH_OUT_BIT = 0x01;
 constexpr uint8_t PATH_SOS_BIT = 0x02;
@@ -85,9 +85,10 @@ constexpr uint8_t PATH_HELP_BIT = 0x04;
 // ---------------------------------------------------------------- state
 
 struct RxItem {
-    uint8_t data[MAX_WIRE];
+    uint8_t data[MAX_WIRE_LEN];
     uint8_t len;
     int8_t rssi;
+    int8_t snr = RadioRx::SNR_NONE;
 };
 
 struct Stats {
@@ -249,21 +250,19 @@ bool linkAllowed(uint8_t id) {
     return false;
 }
 
-void onEspNowRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
-    if (len < (int)(LINK_HDR + HEADER_LEN) || len > (int)MAX_WIRE) return;
+// Runs in the radio's receive context, so it does nothing but hand the packet
+// to the main loop.
+void onRadioRx(const RadioRx& rx) {
     RxItem item;
-    memcpy(item.data, data, len);
-    item.len = (uint8_t)len;
-    item.rssi = (info && info->rx_ctrl) ? info->rx_ctrl->rssi : 0;
+    memcpy(item.data, rx.data, rx.len);
+    item.len = rx.len;
+    item.rssi = (int8_t)rx.rssiDbm;
+    item.snr = rx.snrDb;
     xQueueSend(rxQueue, &item, 0);
 }
 
 bool sendFrame(const Frame& f) {
-    uint8_t wire[MAX_WIRE];
-    wire[0] = myId;
-    size_t n = f.encode(wire + LINK_HDR, sizeof(wire) - LINK_HDR);
-    if (n == 0) return false;
-    return esp_now_send(BROADCAST_MAC, wire, n + LINK_HDR) == ESP_OK;
+    return radio.sendFrame(f);
 }
 
 void scheduleJitter(bool sos) {
@@ -773,7 +772,7 @@ void handleRx(const RxItem& it) {
     }
 
     Frame f;
-    if (!Frame::decode(it.data + LINK_HDR, it.len - LINK_HDR, f)) {
+    if (!wireDecode(it.data, it.len, f, nullptr)) {
         stats.malformed++;
         return;
     }
@@ -784,8 +783,13 @@ void handleRx(const RxItem& it) {
     }
 
     stats.rx++;
-    Serial.printf("[rx] %-7s src=0x%02X dst=0x%02X seq=%u ttl=%u via=0x%02X rssi=%d dBm\n",
-                  msgName(f.msgType), f.srcId, f.destId, f.seq, f.ttl, linkSrc, it.rssi);
+    if (it.snr == RadioRx::SNR_NONE) {
+        Serial.printf("[rx] %-7s src=0x%02X dst=0x%02X seq=%u ttl=%u via=0x%02X rssi=%d dBm\n",
+                      msgName(f.msgType), f.srcId, f.destId, f.seq, f.ttl, linkSrc, it.rssi);
+    } else {
+        Serial.printf("[rx] %-7s src=0x%02X dst=0x%02X seq=%u ttl=%u via=0x%02X rssi=%d dBm snr=%d dB\n",
+                      msgName(f.msgType), f.srcId, f.destId, f.seq, f.ttl, linkSrc, it.rssi, it.snr);
+    }
 
     if (dedup.isDuplicate(f.srcId, f.seq, millis())) {
         stats.duplicates++;
@@ -1020,6 +1024,7 @@ void handleCommand(char* line) {
 
     if (sscanf(line, "id %d", &a) == 1 && a >= 1 && a <= 254) {
         myId = (uint8_t)a;
+        radio.setLinkId(myId);
         prefs.putUChar("id", myId);
         loadTrail(trailIndex, false);
         printCfg();
@@ -1113,6 +1118,7 @@ void setup() {
 
     prefs.begin("mesh", false);
     myId = prefs.getUChar("id", 0);
+    radio.setLinkId(myId);
     trailIndex = prefs.getUChar("trail", 0);
     nbrAll = prefs.getBool("nbrAll", true);
     nbrCount = prefs.getBytes("nbr", nbrList, sizeof(nbrList));
@@ -1124,23 +1130,8 @@ void setup() {
 
     rxQueue = xQueueCreate(16, sizeof(RxItem));
 
-    WiFi.mode(WIFI_STA);
-    WiFi.disconnect();
-    esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
-
-    if (esp_now_init() != ESP_OK) {
-        Serial.println("[trail] esp_now_init FAILED");
-        while (true) delay(1000);
-    }
-    esp_now_register_recv_cb(onEspNowRecv);
-
-    esp_now_peer_info_t peer = {};
-    memcpy(peer.peer_addr, BROADCAST_MAC, 6);
-    peer.channel = WIFI_CHANNEL;
-    peer.ifidx = WIFI_IF_STA;
-    peer.encrypt = false;
-    if (esp_now_add_peer(&peer) != ESP_OK) {
-        Serial.println("[trail] add broadcast peer FAILED");
+    if (!radio.begin(onRadioRx)) {
+        Serial.println("[trail] radio begin FAILED");
         while (true) delay(1000);
     }
 

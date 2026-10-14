@@ -82,6 +82,31 @@ Verify before handing over: `arduino-cli compile` both sketches (Guide:
 
 ---
 
+## The radio is behind an interface now
+
+Neither sketch calls `esp_now_send` any more. `libraries/MeshProtocol/src/radio.h`
+defines `IRadio` plus the link framing (`wireEncode`/`wireDecode`, and the
+`LINK_HDR` byte that carries *who transmitted this*, as opposed to the frame's
+`srcId`, which is *who originated it*). Both sketches had their own copy of that
+framing; now there is one, and it is tested.
+
+- `radio_espnow.{h,cpp}` — the transport that has always been running, now as
+  one implementation of something rather than the only thing there is.
+  ESP32-guarded, so native builds skip it.
+- `radio_lora.h` — `LoraRadioBase`: everything about a LoRa radio that is *not*
+  the chip. Airtime, duty-cycle accounting, and refusing to transmit when the
+  budget is spent. Two pure-virtual methods (`phyBegin`, `phySend`) plus
+  `nowMs()` are all a driver has to supply, which is why the duty-cycle
+  behaviour is unit-tested against a fake with no hardware at all.
+
+**Adding the real radio is now: subclass `LoraRadioBase`, implement two methods,
+change one line in each sketch.** Do not add send sites that bypass the
+interface.
+
+`RadioRx` carries `snrDb`, which ESP-NOW always reports as `SNR_NONE` rather
+than a plausible-looking zero. Layer 2's RSSI multilateration will want real
+numbers and a fabricated SNR would poison it.
+
 ## LoRa timing — the numbers the design has to live with
 
 `libraries/MeshProtocol/src/lora_airtime.*` implements the Semtech time-on-air

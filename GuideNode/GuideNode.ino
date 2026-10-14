@@ -17,8 +17,6 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
-#include <esp_now.h>
-#include <esp_wifi.h>
 #include <esp_random.h>
 #include <esp_bt.h>
 #include <Preferences.h>
@@ -29,6 +27,8 @@
 #include <NimBLEDevice.h>
 
 #include "frame.h"
+#include "radio.h"
+#include "radio_espnow.h"
 #include "dedup.h"
 #include "priority_queue.h"
 #include "corridor.h"
@@ -44,11 +44,11 @@ using namespace mesh;
 
 constexpr uint8_t WIFI_CHANNEL = 1;
 constexpr uint8_t GUIDE_ID = 0x01;
-constexpr size_t LINK_HDR = 1;
-constexpr size_t MAX_WIRE = LINK_HDR + MAX_FRAME_LEN;
 constexpr uint32_t WALK_TICK_MS = 200;
 constexpr uint8_t ROSTER_MAX = 8;
-const uint8_t BROADCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+// The transport. Swapping this for a LoRa radio is now a change of type
+// here plus a driver, rather than an edit at every send site.
+EspNowRadio radio(GUIDE_ID, WIFI_CHANNEL);
 
 constexpr int TFT_CS_PIN = 21, TFT_DC_PIN = 47, TFT_RST_PIN = 14, TFT_MOSI_PIN = 45, TFT_CLK_PIN = 46;
 constexpr int SD_CLK_PIN = 39, SD_CMD_PIN = 38, SD_D0_PIN = 40;
@@ -134,9 +134,10 @@ constexpr uint8_t PATH_HELP_BIT = 0x04;
 // ---------------------------------------------------------------- state
 
 struct RxItem {
-    uint8_t data[MAX_WIRE];
+    uint8_t data[MAX_WIRE_LEN];
     uint8_t len;
     int8_t rssi;
+    int8_t snr = RadioRx::SNR_NONE;
 };
 
 struct NodeState {
@@ -435,21 +436,19 @@ const char* msgName(MsgType t) {
     }
 }
 
-void onEspNowRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
-    if (len < (int)(LINK_HDR + HEADER_LEN) || len > (int)MAX_WIRE) return;
+// Runs in the radio's receive context, so it does nothing but hand the packet
+// to the main loop.
+void onRadioRx(const RadioRx& rx) {
     RxItem item;
-    memcpy(item.data, data, len);
-    item.len = (uint8_t)len;
-    item.rssi = (info && info->rx_ctrl) ? info->rx_ctrl->rssi : 0;
+    memcpy(item.data, rx.data, rx.len);
+    item.len = rx.len;
+    item.rssi = (int8_t)rx.rssiDbm;
+    item.snr = rx.snrDb;
     xQueueSend(rxQueue, &item, 0);
 }
 
 bool sendFrame(const Frame& f) {
-    uint8_t wire[MAX_WIRE];
-    wire[0] = GUIDE_ID;
-    size_t n = f.encode(wire + LINK_HDR, sizeof(wire) - LINK_HDR);
-    if (n == 0) return false;
-    return esp_now_send(BROADCAST_MAC, wire, n + LINK_HDR) == ESP_OK;
+    return radio.sendFrame(f);
 }
 
 void scheduleJitter(bool urgent) {
@@ -2131,15 +2130,20 @@ void tickTrailDistribution() {
 
 void handleRx(const RxItem& it) {
     Frame f;
-    if (!Frame::decode(it.data + LINK_HDR, it.len - LINK_HDR, f)) {
+    if (!wireDecode(it.data, it.len, f, nullptr)) {
         stats.malformed++;
         return;
     }
     if (f.srcId == GUIDE_ID) return; // our own frame relayed back
 
     stats.rx++;
-    Serial.printf("[rx] %-7s src=0x%02X dst=0x%02X seq=%u ttl=%u rssi=%d dBm\n",
-                  msgName(f.msgType), f.srcId, f.destId, f.seq, f.ttl, it.rssi);
+    if (it.snr == RadioRx::SNR_NONE) {
+        Serial.printf("[rx] %-7s src=0x%02X dst=0x%02X seq=%u ttl=%u rssi=%d dBm\n",
+                      msgName(f.msgType), f.srcId, f.destId, f.seq, f.ttl, it.rssi);
+    } else {
+        Serial.printf("[rx] %-7s src=0x%02X dst=0x%02X seq=%u ttl=%u rssi=%d dBm snr=%d dB\n",
+                      msgName(f.msgType), f.srcId, f.destId, f.seq, f.ttl, it.rssi, it.snr);
+    }
 
     if (dedup.isDuplicate(f.srcId, f.seq, millis())) {
         stats.duplicates++;
@@ -2399,23 +2403,8 @@ void setup() {
     // BLE first, then ESP-NOW: the same order that worked on this board before.
     initBle();
 
-    WiFi.mode(WIFI_STA);
-    WiFi.disconnect();
-    esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
-
-    if (esp_now_init() != ESP_OK) {
-        Serial.println("[guide] esp_now_init FAILED");
-        while (true) delay(1000);
-    }
-    esp_now_register_recv_cb(onEspNowRecv);
-
-    esp_now_peer_info_t peer = {};
-    memcpy(peer.peer_addr, BROADCAST_MAC, 6);
-    peer.channel = WIFI_CHANNEL;
-    peer.ifidx = WIFI_IF_STA;
-    peer.encrypt = false;
-    if (esp_now_add_peer(&peer) != ESP_OK) {
-        Serial.println("[guide] add broadcast peer FAILED");
+    if (!radio.begin(onRadioRx)) {
+        Serial.println("[guide] radio begin FAILED");
         while (true) delay(1000);
     }
 
