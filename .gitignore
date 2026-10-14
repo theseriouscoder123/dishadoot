@@ -1,0 +1,51 @@
+# ---- Arduino / firmware ----------------------------------------------------
+# Sketch builds are reproducible from source and are large; the toolchain
+# rebuilds them anyway.
+build/
+*.hex
+*.bin
+*.elf
+
+# ---- Flutter / Dart (app/) -------------------------------------------------
+app/.dart_tool/
+app/build/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/.pub-cache/
+app/.pub/
+# pubspec.lock IS committed: this is an application, not a package, so the
+# exact resolved versions are part of what makes a build reproducible.
+
+# ---- Android ---------------------------------------------------------------
+app/android/.gradle/
+app/android/local.properties
+app/android/key.properties
+app/android/app/build/
+app/android/captures/
+*.jks
+*.keystore
+
+# ---- Deck (deck/) ----------------------------------------------------------
+deck/node_modules/
+# The decks themselves stay out of version control: they are large binaries that
+# git cannot diff, and `build_deck.js` regenerates them from source anyway. The
+# generator, its assets and the render script are tracked.
+deck/*.pptx
+# Slide PNGs re-exported from a .pptx by render.py for visual QA.
+deck/render/
+deck/render2/
+
+# ---- Local tool state -----------------------------------------------------
+# Per-machine permission choices, not project configuration.
+.claude/settings.local.json
+
+# ---- OS and editor cruft ---------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.iml
+*.swp
+*~

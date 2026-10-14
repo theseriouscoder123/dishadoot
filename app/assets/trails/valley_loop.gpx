@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="DishaDoot" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>Valley Loop</name>
+    <trkseg>
+      <trkpt lat="18.5200000" lon="73.8560000"/>
+      <trkpt lat="18.5209000" lon="73.8560000"/>
+      <trkpt lat="18.5218000" lon="73.8560000"/>
+      <trkpt lat="18.5227000" lon="73.8560000"/>
+      <trkpt lat="18.5236000" lon="73.8560000"/>
+      <trkpt lat="18.5245000" lon="73.8560000"/>
+      <trkpt lat="18.5245000" lon="73.8569000"/>
+      <trkpt lat="18.5245000" lon="73.8579000"/>
+      <trkpt lat="18.5245000" lon="73.8588000"/>
+      <trkpt lat="18.5245000" lon="73.8598000"/>
+      <trkpt lat="18.5245000" lon="73.8607000"/>
+      <trkpt lat="18.5254000" lon="73.8607000"/>
+      <trkpt lat="18.5263000" lon="73.8607000"/>
+      <trkpt lat="18.5272000" lon="73.8607000"/>
+    </trkseg>
+  </trk>
+</gpx>

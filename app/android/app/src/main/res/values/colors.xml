@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Taken from the launcher artwork, so the window behind the app while it
+         starts is the icon's colour rather than a white flash. -->
+    <color name="dishadoot_deep">#012038</color>
+    <!-- The app's own background, so the window behind Flutter matches the
+         first frame instead of flashing white on the way in. -->
+    <color name="dishadoot_bg">#071A24</color>
+</resources>
