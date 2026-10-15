@@ -781,6 +781,11 @@ class SimGuide extends ChangeNotifier {
         uptimeSeconds: _ms ~/ 1000,
         freeHeapKb: 182,
         receivedAt: DateTime.now(),
+        // The simulator stands in for a Guide on ESP-NOW, where a packet is
+        // gone in about a millisecond whatever its length.
+        pollAirtimeUs: 1000,
+        statusAirtimeUs: 1000,
+        radioName: 'ESP-NOW (sim)',
       ).encode(),
     );
   }

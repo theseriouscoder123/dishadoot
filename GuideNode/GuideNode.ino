@@ -1595,18 +1595,33 @@ void tickLogStream() {
 // The mesh's own numbers, for the phone. Relays, suppressed duplicates and
 // dropped frames are the evidence that this is a mesh rather than four nodes
 // shouting at one box, and until now they only existed in the serial log.
+// Version 2 adds what the radio costs: how long a POLL and a STATUS each
+// occupy the air, and which transport is actually running. The app needs these
+// to work out the shortest poll interval it can honestly offer -- on ESP-NOW a
+// packet is gone in about a millisecond, but on LoRa at long range a single
+// poll round is seconds, and a 2-second setting would quietly miss most of its
+// polls. Asking the radio means the answer stays right when the radio changes.
 void sendMeshStats() {
     if (!phoneConnected || chLog == nullptr) return;
-    uint32_t v[12] = {
+    const uint8_t pollWire = (uint8_t)(LINK_HDR + HEADER_LEN + 6);
+    const uint8_t statusWire = (uint8_t)(LINK_HDR + HEADER_LEN + 20);
+    uint32_t v[14] = {
         stats.rx,       stats.delivered,  stats.duplicates, stats.relayed,
         stats.tx,       stats.txFail,     stats.queueDrops, stats.malformed,
         stats.pollsSent, loggedRows,      millis() / 1000,  ESP.getFreeHeap() / 1024,
+        radio.airtimeUs(pollWire),        radio.airtimeUs(statusWire),
     };
-    uint8_t buf[2 + sizeof(v)];
+    const char* rn = radio.name();
+    size_t nameLen = strlen(rn);
+    if (nameLen > 15) nameLen = 15;
+
+    uint8_t buf[2 + sizeof(v) + 16];
     buf[0] = MESH_STATS;
-    buf[1] = 0x01;
+    buf[1] = 0x02;
     memcpy(buf + 2, v, sizeof(v));
-    chLog->setValue(buf, sizeof(buf));
+    memcpy(buf + 2 + sizeof(v), rn, nameLen);
+    buf[2 + sizeof(v) + nameLen] = 0;
+    chLog->setValue(buf, 2 + sizeof(v) + nameLen + 1);
     chLog->notify();
 }
 

@@ -68,6 +68,16 @@ class _SetupScreenState extends State<SetupScreen> {
       }
     }
 
+    // The radio decides how fast the Guide can poll, not the leader. The
+    // Guide reports what a POLL and a STATUS cost it; with ESP-NOW that is a
+    // millisecond and the floor stays where it always was, and with LoRa it
+    // grows with the spreading factor and the size of the group.
+    final hikers = (snap?.nodes ?? const <NodeStatus>[])
+        .where((n) => n.enrolled && !n.isGuide)
+        .length;
+    final minPoll = link.meshStats?.minPollSeconds(hikers == 0 ? 1 : hikers) ?? 2;
+    if (_poll < minPoll) _poll = minPoll.toDouble();
+
     final selected = _pending ?? _enrolledFromGuide();
     final byId = {for (final n in snap?.nodes ?? const <NodeStatus>[]) n.id: n};
 
@@ -233,10 +243,10 @@ class _SetupScreenState extends State<SetupScreen> {
                   // roster rebuild mid-drag orphaned it.
                   child: Slider(
                     key: const ValueKey('poll-interval'),
-                    value: _poll,
-                    min: 2,
+                    value: _poll.clamp(minPoll, 30).toDouble(),
+                    min: minPoll.toDouble(),
                     max: 30,
-                    divisions: 28,
+                    divisions: 30 - minPoll,
                     onChanged: locked
                         ? null
                         : (v) => setState(() {
@@ -246,9 +256,10 @@ class _SetupScreenState extends State<SetupScreen> {
                     onChangeEnd: (v) => link.setPollInterval(v.round()),
                   ),
                 ),
-                _Value('${_poll.round()}s', width: 44),
+                _Value('${_poll.clamp(minPoll, 30).round()}s', width: 44),
               ],
             ),
+            if (minPoll > 2) _RadioFloorNote(stats: link.meshStats, min: minPoll),
 
             const SizedBox(height: 28),
             const _Section('Mesh'),
@@ -822,6 +833,47 @@ class _SpeedDialogState extends State<_SpeedDialog> {
           child: const Text('Set'),
         ),
       ],
+    );
+  }
+}
+
+/// Says why the slider will not go any lower. Without this the leader just
+/// finds a control that mysteriously stops short -- and the honest reason is
+/// interesting: the air is busy for that long.
+class _RadioFloorNote extends StatelessWidget {
+  const _RadioFloorNote({required this.stats, required this.min});
+
+  final MeshStats? stats;
+  final int min;
+
+  @override
+  Widget build(BuildContext context) {
+    final radio = stats?.radioName ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.radio_outlined, size: 15, color: TrekColors.drift),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              radio.isEmpty
+                  ? 'The radio cannot poll faster than every ${min}s with this '
+                        'many nodes -- one round of asking everyone takes that '
+                        'long on the air.'
+                  : 'On $radio, one round of asking everyone takes about '
+                        '${min}s on the air with this many nodes, so the Guide '
+                        'cannot poll faster than that.',
+              style: const TextStyle(
+                fontSize: 12,
+                color: TrekColors.drift,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

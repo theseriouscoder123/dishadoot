@@ -121,8 +121,12 @@ edit it by hand. What it shows, and what the protocol now has to answer for:
 
 - **A poll round is seconds, not milliseconds.** POLL + 7 STATUS costs 0.51 s at
   SF7 but **3.17 s at SF10**, the spreading factor you would actually pick for
-  range. The app's **2-second minimum poll interval is physically impossible**
-  there. The interval has to be derived from SF and group size, or clamped.
+  range. **Handled:** mesh stats v2 (tag `0xA5`) now carries the airtime of a
+  POLL and a STATUS as the Guide's own radio reports them, and the app clamps
+  the poll slider to that floor plus 50% headroom, with a line saying why. On
+  ESP-NOW it still works out at the old 2 s, so today's behaviour is unchanged;
+  on LoRa it follows the spreading factor automatically. Nothing is hard-coded
+  per radio -- ask `IRadio::airtimeUs`.
 - **Relays double it.** A TTL flood re-sends the whole frame at every hop.
 - **The roster must never go on the mesh.** 141 bytes is 1.35 s at SF10. It is
   BLE-only today and must stay that way.

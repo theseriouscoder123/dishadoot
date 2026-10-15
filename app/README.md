@@ -245,7 +245,7 @@ the trailhead. Merging them would hide whichever one the leader needed.
 | `0xA0` | — | Download finished |
 | `0xA3` | `[trekNo:u16][size:u32][unix:u32][trailId:u32][flags][nameLen][name]` | One file, answering `0x0D`; flags bit0 = trek still running |
 | `0xA4` | `[usedKB:u32][totalKB:u32]` | End of the list, with card usage |
-| `0xA5` | `[ver=1]` then 12 × u32 | Mesh counters, answering `0x11` |
+| `0xA5` | `[ver=2]` then 14 × u32, then a NUL-terminated radio name | Mesh counters, answering `0x11`. The last two u32s are the airtime in microseconds of one POLL and one STATUS, as the Guide's own radio reports them. A `ver=1` Guide sends only the first 12 and no name; the app reads it and says it does not know. |
 
 The Guide sends one notification per loop pass rather than blocking, so the
 mesh keeps polling during a download. Rows logged while the phone reads that
@@ -278,6 +278,17 @@ for those two rather than inventing traffic.)
 If Bluetooth drops, the app **reconnects by itself**, backing off from 2 s to
 15 s and saying which try it is on; the trek carries on regardless, because it
 runs on the Guide.
+
+**The poll slider will not offer what the radio cannot deliver.** A poll round
+is the Guide's POLL plus one STATUS back from every node, and the air is busy
+for exactly that long -- so the floor under the interval is a property of the
+radio and the size of the group, not a number anyone gets to choose. The Guide
+reports what a POLL and a STATUS cost it; the app adds 50% for relays, retries
+and jitter, and clamps the slider there, saying why. On ESP-NOW a packet is gone
+in about a millisecond and the floor stays at the old 2 s. On LoRa at SF10 with
+seven hikers it is five seconds, and the 2 s the app used to offer would have
+quietly missed most of its polls. Nothing had to be hard-coded for that: the
+answer follows the radio, so it stays right when the radio changes.
 
 A full roster is `15 + 17 × 7 = 134` bytes, and a log chunk is 181. The BLE
 default MTU of 23 carries neither. The app requests 512 on connect. The Trek

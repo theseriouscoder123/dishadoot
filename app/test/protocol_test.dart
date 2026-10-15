@@ -150,6 +150,82 @@ void main() {
       expect(MeshStats.decode([0xA5, 1]), isNull, reason: 'truncated');
     });
 
+    test('mesh stats v2 carries what the radio costs', () {
+      final m = MeshStats(
+        received: 10,
+        delivered: 10,
+        duplicates: 0,
+        relayed: 0,
+        transmitted: 10,
+        txFailed: 0,
+        queueDrops: 0,
+        malformed: 0,
+        pollsSent: 10,
+        loggedRows: 0,
+        uptimeSeconds: 60,
+        freeHeapKb: 180,
+        receivedAt: DateTime.now(),
+        pollAirtimeUs: 288800,
+        statusAirtimeUs: 411600,
+        radioName: 'LoRa',
+      );
+      final back = MeshStats.decode(m.encode())!;
+      expect(back.radioName, 'LoRa');
+      expect(back.pollAirtimeUs, 288800);
+      expect(back.statusAirtimeUs, 411600);
+      expect(back.knowsAirtime, isTrue);
+      expect(back.received, 10, reason: 'the v1 fields still decode');
+    });
+
+    // A Guide built before this field existed must still be readable, and must
+    // not be made to look as though it reported a zero-cost radio.
+    test('a v1 Guide still decodes, and admits it does not know', () {
+      final v1 = Uint8List(2 + 12 * 4);
+      v1[0] = 0xA5;
+      v1[1] = 1;
+      final back = MeshStats.decode(v1)!;
+      expect(back.knowsAirtime, isFalse);
+      expect(back.radioName, '');
+      expect(back.minPollSeconds(7), 2, reason: 'falls back to the old floor');
+    });
+
+    test('the poll floor follows the radio and the size of the group', () {
+      MeshStats withAir(int pollUs, int statusUs) => MeshStats(
+        received: 0,
+        delivered: 0,
+        duplicates: 0,
+        relayed: 0,
+        transmitted: 0,
+        txFailed: 0,
+        queueDrops: 0,
+        malformed: 0,
+        pollsSent: 0,
+        loggedRows: 0,
+        uptimeSeconds: 0,
+        freeHeapKb: 0,
+        receivedAt: DateTime.now(),
+        pollAirtimeUs: pollUs,
+        statusAirtimeUs: statusUs,
+        radioName: 'test',
+      );
+
+      // ESP-NOW: a packet is gone in a millisecond, so nothing changes.
+      expect(withAir(1000, 1000).minPollSeconds(7), 2);
+
+      // LoRa SF10: POLL 288.8 ms, STATUS 411.6 ms. Seven nodes is 3.17 s on
+      // the air, 4.76 s with headroom -- so the old 2 s was never deliverable.
+      expect(withAir(288800, 411600).minPollSeconds(7), 5);
+
+      // The same radio with a smaller group needs less.
+      expect(withAir(288800, 411600).minPollSeconds(3), 3);
+
+      // ...and a bigger group needs more.
+      expect(withAir(288800, 411600).minPollSeconds(10), 7);
+
+      // SF7 is fast enough that the floor stays where it was.
+      expect(withAir(46300, 66800).minPollSeconds(7), 2);
+    });
+
     test('a log file entry round-trips', () {
       final f = LogFileInfo(
         trekNo: 7,

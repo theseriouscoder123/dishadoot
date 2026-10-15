@@ -489,6 +489,9 @@ class MeshStats {
     required this.uptimeSeconds,
     required this.freeHeapKb,
     required this.receivedAt,
+    this.pollAirtimeUs = 0,
+    this.statusAirtimeUs = 0,
+    this.radioName = '',
   });
 
   final int received;
@@ -505,6 +508,33 @@ class MeshStats {
   final int freeHeapKb;
   final DateTime receivedAt;
 
+  /// How long one POLL and one STATUS occupy the air, as the Guide's own radio
+  /// reports it. Zero from a v1 Guide, which did not know.
+  final int pollAirtimeUs;
+  final int statusAirtimeUs;
+
+  /// Which transport the Guide is actually running, so it is never a guess.
+  final String radioName;
+
+  bool get knowsAirtime => statusAirtimeUs > 0;
+
+  /// The shortest poll interval this radio can actually keep up with, for a
+  /// group of [nodeCount] nodes.
+  ///
+  /// A poll round is the Guide's POLL plus one STATUS back from every node, and
+  /// the air is simply busy for that long. The 50% on top is headroom for
+  /// relays, retries and the jitter that stops nodes transmitting over each
+  /// other. On ESP-NOW this works out at the old 2 s floor, because a packet is
+  /// gone in about a millisecond; on LoRa at a long-range spreading factor it
+  /// is several seconds, and offering 2 s there would be offering a setting
+  /// that quietly misses most of its polls.
+  int minPollSeconds(int nodeCount) {
+    if (!knowsAirtime) return 2;
+    final roundUs = pollAirtimeUs + nodeCount * statusAirtimeUs;
+    final seconds = (roundUs * 1.5 / 1000000).ceil();
+    return seconds < 2 ? 2 : seconds;
+  }
+
   /// Frames this Guide passed on for somebody else: the mesh doing its job.
   bool get hasRelayed => relayed > 0;
 
@@ -514,6 +544,19 @@ class MeshStats {
     }
     final v = ByteData.sublistView(Uint8List.fromList(data));
     int at(int i) => v.getUint32(2 + i * 4, Endian.little);
+
+    // v2 appends two airtimes and a radio name. A v1 Guide is still readable:
+    // it reports no airtime, and the app falls back to the old fixed floor.
+    final version = data[1];
+    var pollAir = 0;
+    var statusAir = 0;
+    var radio = '';
+    if (version >= 2 && data.length >= 2 + 14 * 4) {
+      pollAir = at(12);
+      statusAir = at(13);
+      final nameBytes = data.sublist(2 + 14 * 4).takeWhile((b) => b != 0);
+      radio = String.fromCharCodes(nameBytes);
+    }
     return MeshStats(
       received: at(0),
       delivered: at(1),
@@ -528,14 +571,18 @@ class MeshStats {
       uptimeSeconds: at(10),
       freeHeapKb: at(11),
       receivedAt: DateTime.now(),
+      pollAirtimeUs: pollAir,
+      statusAirtimeUs: statusAir,
+      radioName: radio,
     );
   }
 
   Uint8List encode() {
-    final b = ByteData(2 + 12 * 4);
+    final name = radioName.codeUnits.take(15).toList();
+    final b = ByteData(2 + 14 * 4 + name.length + 1);
     b.setUint8(0, GuideBle.meshStatsTag);
-    b.setUint8(1, 1);
-    const fields = 12;
+    b.setUint8(1, 2);
+    const fields = 14;
     final values = [
       received,
       delivered,
@@ -549,10 +596,16 @@ class MeshStats {
       loggedRows,
       uptimeSeconds,
       freeHeapKb,
+      pollAirtimeUs,
+      statusAirtimeUs,
     ];
     for (var i = 0; i < fields; i++) {
       b.setUint32(2 + i * 4, values[i], Endian.little);
     }
+    for (var i = 0; i < name.length; i++) {
+      b.setUint8(2 + fields * 4 + i, name[i]);
+    }
+    b.setUint8(2 + fields * 4 + name.length, 0);
     return b.buffer.asUint8List();
   }
 }
