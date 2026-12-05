@@ -132,9 +132,21 @@ edit it by hand. What it shows, and what the protocol now has to answer for:
   BLE-only today and must stay that way.
 - **SOS has to pre-empt the in-flight packet**, not just jump the queue: at SF10
   three queued STATUS frames put ten seconds in front of it.
-- **433 MHz has a bandwidth problem, not just a duty-cycle one.** India's
-  delicensed 433 band is reportedly ~10 kHz wide; **125 kHz LoRa does not fit in
-  it**. Settle this before ordering the Ra-06.
+- **The duty cycle, not airtime, is the binding constraint.** Checked against
+  the Gazette on 2026-10-15. **G.S.R. 853(E) (10 Dec 2021)** governs 865-868 MHz
+  and this project is a Table II device ("Tracking, Tracing and Data
+  Acquisition" -- the note names avalanche-victim detection and person
+  detection verbatim): **500 mW e.r.p., channel bandwidth up to 200 kHz,
+  Adaptive Power Control required, duty cycle 10% for network access points and
+  2.5% otherwise.** At 2.5% a trail node may send one STATUS every **2.7 s at
+  SF7 and 16.5 s at SF10** -- roughly 3.5x tighter than the airtime floor the
+  app currently clamps to. APC is a firmware obligation nothing has implemented.
+- **The "433 MHz is only ~10 kHz wide" claim was wrong.** That cap came from
+  GSR 698(E)/2015, which **G.S.R. 347(E) (9 May 2022) superseded; the new rules
+  impose no occupied-bandwidth restriction**, so 125 kHz LoRa is not excluded
+  there. The real objection to 433 is power: **10 mW e.r.p. against 500 mW at
+  865 MHz is 17 dB**, which buys far more range than the lower carrier gives
+  back. 865-868 is the better band, and it is the one the E220s already use.
 
 ## Settled decisions — do not re-open without being asked
 
