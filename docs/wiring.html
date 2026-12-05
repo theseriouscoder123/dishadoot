@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DishaDoot Node Wiring</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a single reading column of bench sections; each node gets a
+   topology figure (what shares a bus) above an exact pin table (what goes
+   where). Nets are colour-coded consistently across both figures. */
+:root {
+  color-scheme: light;
+  --bg: #f4f1ea;
+  --surface: #fffdf8;
+  --surface-2: #ebe6db;
+  --line: #d4ccbb;
+  --ink: #1b2a30;
+  --ink-dim: #5d6b70;
+  --accent: #0b5a78;
+
+  --net-pwr: #b4432b;
+  --net-gnd: #6b6358;
+  --net-spi: #1d7a63;
+  --net-uart: #2f5fa8;
+  --net-ctl: #9a6a10;
+
+  --warn-bg: #fbf0dd;
+  --warn-line: #c9962e;
+  --stop-bg: #fae8e4;
+  --stop-line: #b4432b;
+
+  --display: "IBM Plex Sans", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0e1a20;
+    --surface: #152730;
+    --surface-2: #1d343f;
+    --line: #2d4a57;
+    --ink: #e7eef0;
+    --ink-dim: #9db0b8;
+    --accent: #5cc0dd;
+
+    --net-pwr: #f08a6c;
+    --net-gnd: #a0aeb4;
+    --net-spi: #4fd1a5;
+    --net-uart: #79aaf0;
+    --net-ctl: #e8b54a;
+
+    --warn-bg: #2c2412;
+    --warn-line: #c9962e;
+    --stop-bg: #331a16;
+    --stop-line: #e07a5f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1a20;
+  --surface: #152730;
+  --surface-2: #1d343f;
+  --line: #2d4a57;
+  --ink: #e7eef0;
+  --ink-dim: #9db0b8;
+  --accent: #5cc0dd;
+  --net-pwr: #f08a6c;
+  --net-gnd: #a0aeb4;
+  --net-spi: #4fd1a5;
+  --net-uart: #79aaf0;
+  --net-ctl: #e8b54a;
+  --warn-bg: #2c2412;
+  --warn-line: #c9962e;
+  --stop-bg: #331a16;
+  --stop-line: #e07a5f;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 980px; margin: 0 auto; padding: 48px 16px 96px; }
+
+header.top { border-bottom: 2px solid var(--ink); padding-bottom: 20px; margin-bottom: 36px; }
+.eyebrow {
+  font-family: var(--mono); font-size: 12px; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--accent); margin: 0 0 10px;
+}
+h1 {
+  font-family: var(--display); font-weight: 700; font-size: clamp(30px, 5vw, 44px);
+  line-height: 1.1; margin: 0 0 12px; text-wrap: balance; letter-spacing: -.02em;
+}
+.lede { margin: 0; color: var(--ink-dim); max-width: 62ch; }
+
+h2 {
+  font-family: var(--display); font-size: 26px; font-weight: 600;
+  margin: 56px 0 6px; text-wrap: balance; letter-spacing: -.01em;
+  padding-top: 18px; border-top: 1px solid var(--line);
+}
+h3 { font-family: var(--display); font-size: 17px; font-weight: 600; margin: 30px 0 8px; }
+p { max-width: 68ch; }
+.sub { color: var(--ink-dim); margin-top: 0; max-width: 68ch; }
+
+code, .mono { font-family: var(--mono); font-size: .9em; }
+code { background: var(--surface-2); padding: 1px 5px; border-radius: 3px; }
+
+figure { margin: 24px 0 8px; }
+.figbox {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 8px; padding: 14px; overflow-x: auto;
+}
+svg { display: block; max-width: 100%; height: auto; min-width: 640px; }
+figcaption { color: var(--ink-dim); font-size: 14px; margin-top: 10px; max-width: 68ch; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 14px 0 0; padding: 0; list-style: none; font-size: 13px; font-family: var(--mono); }
+.legend li { display: flex; align-items: center; gap: 7px; }
+.swatch { width: 20px; height: 3px; border-radius: 2px; flex: none; }
+
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin: 18px 0; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; min-width: 520px; }
+th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { background: var(--surface-2); font-weight: 600; font-size: 13px; letter-spacing: .03em; text-transform: uppercase; color: var(--ink-dim); }
+tbody tr:last-child td { border-bottom: none; }
+td.pin, td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.net { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 7px; vertical-align: baseline; }
+
+.note, .stop {
+  border-left: 3px solid var(--warn-line); background: var(--warn-bg);
+  padding: 14px 18px; border-radius: 0 6px 6px 0; margin: 20px 0;
+}
+.stop { border-left-color: var(--stop-line); background: var(--stop-bg); }
+.note p, .stop p { margin: 0; max-width: 64ch; }
+.note p + p, .stop p + p { margin-top: 9px; }
+.note strong, .stop strong { font-weight: 600; }
+
+ol.steps { padding-left: 22px; max-width: 68ch; }
+ol.steps li { margin-bottom: 10px; }
+
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 20px 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; }
+.card h4 { margin: 0 0 6px; font-size: 15px; font-weight: 600; font-family: var(--display); }
+.card p { margin: 0; font-size: 14px; color: var(--ink-dim); max-width: none; }
+
+.unverified { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--warn-line); border: 1px solid var(--warn-line); border-radius: 3px; padding: 1px 6px; margin-left: 8px; white-space: nowrap; }
+.confirmed { color: var(--net-spi); border-color: var(--net-spi); }
+
+footer.foot { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--ink-dim); font-size: 14px; }
+@media (max-width: 520px) { .wrap { padding-top: 32px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <p class="eyebrow">DishaDoot · Layer 1 · bench build</p>
+  <h1>Trail Node and Guide Node wiring</h1>
+  <p class="lede">Ra-02 (SX1278, 433&nbsp;MHz) on a breakout, NEO-6M GPS, passive piezo and an addressable status LED — plus the ILI9341 and SD card on the Guide. Pin maps, the power rail that actually matters, and the order to bring it up in.</p>
+</header>
+
+<h2>Parts for one trail node</h2>
+<p class="sub">Four trail nodes plus one Guide. Prices are the Indian listings checked for this build; confirm before ordering.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Part</th><th>Why this one</th><th class="num">₹ each</th></tr></thead>
+<tbody>
+<tr><td>Ra-02 on breakout (SX1278)</td><td>Through-hole headers, no castellated soldering</td><td class="num">345</td></tr>
+<tr><td>NEO-6M GPS (GY-NEO6MV2)</td><td>Already proven on this project</td><td class="num">owned</td></tr>
+<tr><td><strong>KY-006 passive piezo</strong></td><td>Passive, so <code>tone()</code> can vary pitch between alert patterns</td><td class="num">24–48</td></tr>
+<tr><td>BC547 + 1&nbsp;kΩ resistor</td><td>Drives the piezo from 5&nbsp;V instead of a 20&nbsp;mA GPIO</td><td class="num">~5</td></tr>
+<tr><td><strong>WS2812B / APA106</strong></td><td>One GPIO, colour-coded state. APA106 is the 5&nbsp;mm through-hole version, better for a panel</td><td class="num">31</td></tr>
+<tr><td>470&nbsp;µF electrolytic + 100&nbsp;nF ceramic</td><td>Stops the transmit-current brownout. Not optional</td><td class="num">~8</td></tr>
+<tr><td>330&nbsp;Ω resistor</td><td>Series on the LED data line</td><td class="num">~1</td></tr>
+<tr><td>433&nbsp;MHz whip + IPEX pigtail</td><td>Quarter wave is 17.3&nbsp;cm at this band</td><td class="num">~106</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="stop">
+<p><strong>Never power the Ra-02 without its antenna connected.</strong> Transmitting into an open or shorted load can destroy the power amplifier. Fit the IPEX pigtail and the whip before the module ever sees 3.3&nbsp;V.</p>
+</div>
+
+<h2>Trail node</h2>
+<p class="sub">ESP32 DevKit-C (classic). Everything runs at 3.3&nbsp;V logic except the buzzer drive, which switches 5&nbsp;V through a transistor.</p>
+
+<figure>
+<div class="figbox">
+<svg viewBox="0 0 900 560" role="img" aria-label="Trail node topology: the Ra-02 LoRa module on the VSPI bus, the NEO-6M GPS on UART2, and the buzzer, status LED, SOS button and GPS enable jumper each on a single GPIO of the ESP32 DevKit-C.">
+  <defs>
+    <marker id="a-spi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--net-spi)"/></marker>
+    <marker id="a-uart" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--net-uart)"/></marker>
+    <marker id="a-ctl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--net-ctl)"/></marker>
+    <marker id="a-pwr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--net-pwr)"/></marker>
+  </defs>
+
+  <!-- MCU -->
+  <rect x="350" y="150" width="200" height="270" rx="7" fill="var(--surface-2)" stroke="var(--ink)" stroke-width="2"/>
+  <text x="450" y="178" text-anchor="middle" font-family="var(--display)" font-size="15" font-weight="700" fill="var(--ink)">ESP32 DevKit-C</text>
+  <text x="450" y="196" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">classic · 3.3 V logic</text>
+  <line x1="372" y1="208" x2="528" y2="208" stroke="var(--line)" stroke-width="1"/>
+  <text x="450" y="232" text-anchor="middle" font-family="var(--mono)" font-size="11.5" fill="var(--ink-dim)">VSPI 18 / 19 / 23</text>
+  <text x="450" y="250" text-anchor="middle" font-family="var(--mono)" font-size="11.5" fill="var(--ink-dim)">UART2 16 / 17</text>
+  <text x="450" y="290" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">3V3 rail feeds</text>
+  <text x="450" y="306" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">LoRa · GPS · LED</text>
+  <text x="450" y="340" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">5 V (VIN) feeds</text>
+  <text x="450" y="356" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">the buzzer only</text>
+
+  <!-- Ra-02 -->
+  <rect x="640" y="60" width="230" height="104" rx="7" fill="var(--surface)" stroke="var(--net-spi)" stroke-width="2"/>
+  <text x="755" y="84" text-anchor="middle" font-family="var(--display)" font-size="14" font-weight="600" fill="var(--ink)">Ra-02 breakout</text>
+  <text x="755" y="102" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">SX1278 · 433 MHz</text>
+  <text x="755" y="124" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">NSS SCK MOSI MISO</text>
+  <text x="755" y="140" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">RST DIO0 3.3V GND</text>
+  <text x="755" y="156" text-anchor="middle" font-size="11" fill="var(--net-pwr)">antenna before power</text>
+  <path d="M550 215 C 595 215 600 112 640 112" fill="none" stroke="var(--net-spi)" stroke-width="2.5" marker-end="url(#a-spi)"/>
+  <text x="596" y="150" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--net-spi)">SPI + 2 ctl</text>
+
+  <!-- GPS -->
+  <rect x="30" y="60" width="230" height="92" rx="7" fill="var(--surface)" stroke="var(--net-uart)" stroke-width="2"/>
+  <text x="145" y="84" text-anchor="middle" font-family="var(--display)" font-size="14" font-weight="600" fill="var(--ink)">NEO-6M GPS</text>
+  <text x="145" y="104" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">patch antenna facing sky</text>
+  <text x="145" y="126" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">TX RX VCC GND</text>
+  <text x="145" y="143" text-anchor="middle" font-size="11" fill="var(--ink-dim)">off unless GPIO 13 grounded</text>
+  <path d="M350 215 C 305 215 300 106 260 106" fill="none" stroke="var(--net-uart)" stroke-width="2.5" marker-end="url(#a-uart)"/>
+  <text x="302" y="150" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--net-uart)">UART2</text>
+
+  <!-- Buzzer -->
+  <rect x="30" y="226" width="230" height="92" rx="7" fill="var(--surface)" stroke="var(--net-ctl)" stroke-width="2"/>
+  <text x="145" y="250" text-anchor="middle" font-family="var(--display)" font-size="14" font-weight="600" fill="var(--ink)">KY-006 passive piezo</text>
+  <text x="145" y="270" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">via BC547, 5 V side</text>
+  <text x="145" y="292" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">tone 2.7–3.1 kHz for volume</text>
+  <text x="145" y="309" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">GPIO 26 → 1 kΩ → base</text>
+  <line x1="350" y1="272" x2="264" y2="272" stroke="var(--net-ctl)" stroke-width="2.5" marker-end="url(#a-ctl)"/>
+
+  <!-- Power -->
+  <rect x="30" y="358" width="230" height="92" rx="7" fill="var(--surface)" stroke="var(--net-pwr)" stroke-width="2"/>
+  <text x="145" y="382" text-anchor="middle" font-family="var(--display)" font-size="14" font-weight="600" fill="var(--ink)">USB power bank</text>
+  <text x="145" y="402" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">5 V into the micro-USB</text>
+  <text x="145" y="424" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">470 µF + 100 nF at the</text>
+  <text x="145" y="440" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">Ra-02's own 3.3 V pins</text>
+  <line x1="350" y1="404" x2="264" y2="404" stroke="var(--net-pwr)" stroke-width="2.5" marker-end="url(#a-pwr)"/>
+
+  <!-- LED -->
+  <rect x="640" y="206" width="230" height="86" rx="7" fill="var(--surface)" stroke="var(--net-ctl)" stroke-width="2"/>
+  <text x="755" y="230" text-anchor="middle" font-family="var(--display)" font-size="14" font-weight="600" fill="var(--ink)">WS2812B / APA106</text>
+  <text x="755" y="250" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">powered from 3.3 V, not 5 V</text>
+  <text x="755" y="270" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">330 Ω in series on DIN</text>
+  <text x="755" y="286" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">GPIO 32</text>
+  <line x1="550" y1="249" x2="636" y2="249" stroke="var(--net-ctl)" stroke-width="2.5" marker-end="url(#a-ctl)"/>
+
+  <!-- Inputs -->
+  <rect x="640" y="334" width="230" height="116" rx="7" fill="var(--surface)" stroke="var(--net-ctl)" stroke-width="2"/>
+  <text x="755" y="358" text-anchor="middle" font-family="var(--display)" font-size="14" font-weight="600" fill="var(--ink)">Inputs to ground</text>
+  <text x="755" y="380" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">SOS button — GPIO 4</text>
+  <text x="755" y="398" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">GPS enable jumper — GPIO 13</text>
+  <text x="755" y="422" text-anchor="middle" font-size="11" fill="var(--ink-dim)">both use the internal pull-up,</text>
+  <text x="755" y="438" text-anchor="middle" font-size="11" fill="var(--ink-dim)">so neither pin can float</text>
+  <line x1="550" y1="392" x2="636" y2="392" stroke="var(--net-ctl)" stroke-width="2.5" marker-end="url(#a-ctl)"/>
+
+  <text x="450" y="492" text-anchor="middle" font-size="12" fill="var(--ink-dim)">Every module's GND returns to the DevKit GND. Star the grounds at one point rather than daisy-chaining them.</text>
+</svg>
+</div>
+<ul class="legend">
+  <li><span class="swatch" style="background:var(--net-spi)"></span>SPI</li>
+  <li><span class="swatch" style="background:var(--net-uart)"></span>UART</li>
+  <li><span class="swatch" style="background:var(--net-ctl)"></span>single GPIO</li>
+  <li><span class="swatch" style="background:var(--net-pwr)"></span>power</li>
+</ul>
+<figcaption>The trail node has one SPI bus with one device on it, so no chip-select arbitration is needed. The GPS stays electrically present but logically ignored unless GPIO&nbsp;13 is jumpered to ground.</figcaption>
+</figure>
+
+<h3>Trail node pin map <span class="unverified">to confirm on wiring</span></h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>ESP32 pin</th><th>Goes to</th><th>Net</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td class="pin">GPIO 18</td><td class="pin">Ra-02 SCK</td><td><span class="net" style="background:var(--net-spi)"></span>SPI</td><td>VSPI clock</td></tr>
+<tr><td class="pin">GPIO 19</td><td class="pin">Ra-02 MISO</td><td><span class="net" style="background:var(--net-spi)"></span>SPI</td><td></td></tr>
+<tr><td class="pin">GPIO 23</td><td class="pin">Ra-02 MOSI</td><td><span class="net" style="background:var(--net-spi)"></span>SPI</td><td></td></tr>
+<tr><td class="pin">GPIO 5</td><td class="pin">Ra-02 NSS</td><td><span class="net" style="background:var(--net-spi)"></span>SPI</td><td>Chip select</td></tr>
+<tr><td class="pin">GPIO 25</td><td class="pin">Ra-02 RST</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td></td></tr>
+<tr><td class="pin">GPIO 27</td><td class="pin">Ra-02 DIO0</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td>Receive-done interrupt. Replaces the BUSY line the old draft map assumed — SX1278 has none</td></tr>
+<tr><td class="pin">GPIO 16</td><td class="pin">GPS TX</td><td><span class="net" style="background:var(--net-uart)"></span>UART</td><td>ESP32 RX2</td></tr>
+<tr><td class="pin">GPIO 17</td><td class="pin">GPS RX</td><td><span class="net" style="background:var(--net-uart)"></span>UART</td><td>ESP32 TX2</td></tr>
+<tr><td class="pin">GPIO 13</td><td class="pin">Jumper to GND</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td>Fitted = real GPS, open = simulator</td></tr>
+<tr><td class="pin">GPIO 26</td><td class="pin">1 kΩ → BC547 base</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td>Buzzer drive</td></tr>
+<tr><td class="pin">GPIO 4</td><td class="pin">SOS button → GND</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td>Internal pull-up; press = SOS, double press = stand down</td></tr>
+<tr><td class="pin">GPIO 32</td><td class="pin">330 Ω → LED DIN</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td>WS2812B / APA106 data</td></tr>
+<tr><td class="pin">GPIO 33</td><td class="pin">Battery divider</td><td><span class="net" style="background:var(--net-pwr)"></span>Power</td><td>ADC1, so it keeps working while Wi-Fi is up. Only needed on a battery build</td></tr>
+<tr><td class="pin">GPIO 2</td><td class="pin">Onboard LED</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td>Keep as a boot/heartbeat tell-tale</td></tr>
+<tr><td class="pin">3V3</td><td class="pin">Ra-02, GPS, LED</td><td><span class="net" style="background:var(--net-pwr)"></span>Power</td><td></td></tr>
+<tr><td class="pin">5V (VIN)</td><td class="pin">Buzzer collector side</td><td><span class="net" style="background:var(--net-pwr)"></span>Power</td><td>Via the transistor only</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<p><strong>Buzzer drive, in full.</strong> <code>GPIO 26</code> → 1&nbsp;kΩ → BC547 <em>base</em>. BC547 <em>emitter</em> → GND. BC547 <em>collector</em> → buzzer's negative pin. Buzzer positive → 5&nbsp;V.</p>
+<p>No flyback diode: a piezo element is capacitive, not inductive. If you ever swap in a magnetic buzzer, add a 1N4148 across it.</p>
+</div>
+
+<h2>Guide node</h2>
+<p class="sub">Freenove ESP32-S3 with OPI PSRAM. Three peripherals that all want a bus, and the whole point of the layout is keeping them off each other.</p>
+
+<figure>
+<div class="figbox">
+<svg viewBox="0 0 900 520" role="img" aria-label="Guide node topology: the ILI9341 display on FSPI, the Ra-02 on a second, separate SPI bus, and the microSD card on the SDMMC peripheral rather than SPI, so none of the three contend for a bus.">
+  <defs>
+    <marker id="g-spi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--net-spi)"/></marker>
+    <marker id="g-tft" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--accent)"/></marker>
+    <marker id="g-sd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--net-ctl)"/></marker>
+    <marker id="g-uart" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--net-uart)"/></marker>
+  </defs>
+
+  <rect x="340" y="150" width="220" height="230" rx="7" fill="var(--surface-2)" stroke="var(--ink)" stroke-width="2"/>
+  <text x="450" y="178" text-anchor="middle" font-family="var(--display)" font-size="15" font-weight="700" fill="var(--ink)">Freenove ESP32-S3</text>
+  <text x="450" y="196" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">OPI PSRAM · GPIO 26–37 reserved</text>
+  <line x1="362" y1="208" x2="538" y2="208" stroke="var(--line)" stroke-width="1"/>
+  <text x="450" y="234" text-anchor="middle" font-size="12" fill="var(--ink-dim)">Three buses, no sharing:</text>
+  <text x="450" y="258" text-anchor="middle" font-family="var(--mono)" font-size="11.5" fill="var(--accent)">FSPI → display</text>
+  <text x="450" y="278" text-anchor="middle" font-family="var(--mono)" font-size="11.5" fill="var(--net-spi)">HSPI → LoRa</text>
+  <text x="450" y="298" text-anchor="middle" font-family="var(--mono)" font-size="11.5" fill="var(--net-ctl)">SDMMC → card</text>
+  <text x="450" y="330" text-anchor="middle" font-size="11" fill="var(--ink-dim)">BLE and Wi-Fi also run here,</text>
+  <text x="450" y="346" text-anchor="middle" font-size="11" fill="var(--ink-dim)">on core 0, alongside the loop</text>
+
+  <!-- TFT -->
+  <rect x="620" y="48" width="250" height="96" rx="7" fill="var(--surface)" stroke="var(--accent)" stroke-width="2"/>
+  <text x="745" y="72" text-anchor="middle" font-family="var(--display)" font-size="14" font-weight="600" fill="var(--ink)">ILI9341 TFT</text>
+  <text x="745" y="91" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">320×240 · Arduino_GFX</text>
+  <text x="745" y="111" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">CS 21 DC 47 RST 14</text>
+  <text x="745" y="127" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">MOSI 45 SCLK 46</text>
+  <path d="M560 210 C 598 210 594 98 620 98" fill="none" stroke="var(--accent)" stroke-width="2.5" marker-end="url(#g-tft)"/>
+  <text x="596" y="146" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--accent)">confirmed</text>
+
+  <!-- LoRa -->
+  <rect x="620" y="196" width="250" height="96" rx="7" fill="var(--surface)" stroke="var(--net-spi)" stroke-width="2"/>
+  <text x="745" y="220" text-anchor="middle" font-family="var(--display)" font-size="14" font-weight="600" fill="var(--ink)">Ra-02 breakout</text>
+  <text x="745" y="239" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">its own SPI, not the display's</text>
+  <text x="745" y="259" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">SCK 4 MISO 5 MOSI 6</text>
+  <text x="745" y="275" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">NSS 7 RST 41 DIO0 42</text>
+  <line x1="560" y1="244" x2="616" y2="244" stroke="var(--net-spi)" stroke-width="2.5" marker-end="url(#g-spi)"/>
+
+  <!-- SD -->
+  <rect x="620" y="334" width="250" height="86" rx="7" fill="var(--surface)" stroke="var(--net-ctl)" stroke-width="2"/>
+  <text x="745" y="358" text-anchor="middle" font-family="var(--display)" font-size="14" font-weight="600" fill="var(--ink)">microSD, onboard</text>
+  <text x="745" y="377" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">SDMMC 1-bit, not SPI at all</text>
+  <text x="745" y="397" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">CLK 39 CMD 38 D0 40</text>
+  <text x="745" y="413" text-anchor="middle" font-size="11" fill="var(--net-ctl)">reachable without opening the case</text>
+  <path d="M560 322 C 598 322 594 377 620 377" fill="none" stroke="var(--net-ctl)" stroke-width="2.5" marker-end="url(#g-sd)"/>
+
+  <!-- GPS + indicators -->
+  <rect x="30" y="150" width="250" height="96" rx="7" fill="var(--surface)" stroke="var(--net-uart)" stroke-width="2"/>
+  <text x="155" y="174" text-anchor="middle" font-family="var(--display)" font-size="14" font-weight="600" fill="var(--ink)">NEO-6M GPS</text>
+  <text x="155" y="193" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">the leader's own position</text>
+  <text x="155" y="213" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">RX 15 · TX 16</text>
+  <text x="155" y="231" text-anchor="middle" font-size="11" fill="var(--ink-dim)">enable jumper on GPIO 1</text>
+  <line x1="340" y1="198" x2="284" y2="198" stroke="var(--net-uart)" stroke-width="2.5" marker-end="url(#g-uart)"/>
+
+  <rect x="30" y="286" width="250" height="94" rx="7" fill="var(--surface)" stroke="var(--net-ctl)" stroke-width="2"/>
+  <text x="155" y="310" text-anchor="middle" font-family="var(--display)" font-size="14" font-weight="600" fill="var(--ink)">Buzzer and status LED</text>
+  <text x="155" y="330" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--ink-dim)">piezo 17 · LED DIN 18</text>
+  <text x="155" y="350" text-anchor="middle" font-size="11.5" fill="var(--ink-dim)">same circuits as the trail node</text>
+  <text x="155" y="368" text-anchor="middle" font-size="11" fill="var(--ink-dim)">button on GPIO 2</text>
+  <line x1="340" y1="332" x2="284" y2="332" stroke="var(--net-ctl)" stroke-width="2.5" marker-end="url(#g-sd)"/>
+
+  <text x="450" y="458" text-anchor="middle" font-size="12" fill="var(--ink-dim)">The display redraws while the radio is receiving. Sharing one SPI bus between them is the bug you would spend a weekend on.</text>
+</svg>
+</div>
+<ul class="legend">
+  <li><span class="swatch" style="background:var(--accent)"></span>display SPI</li>
+  <li><span class="swatch" style="background:var(--net-spi)"></span>LoRa SPI</li>
+  <li><span class="swatch" style="background:var(--net-ctl)"></span>SDMMC / GPIO</li>
+  <li><span class="swatch" style="background:var(--net-uart)"></span>UART</li>
+</ul>
+<figcaption>Three peripherals, three separate interfaces. The SD card was already off SPI on SDMMC; giving LoRa its own SPI pins rather than sharing the display's is the one design decision this figure exists to show.</figcaption>
+</figure>
+
+<h3>Guide node pin map</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>S3 pin</th><th>Goes to</th><th>Net</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td class="pin">GPIO 21</td><td class="pin">TFT CS</td><td><span class="net" style="background:var(--accent)"></span>Display</td><td><span class="unverified confirmed">on hardware</span></td></tr>
+<tr><td class="pin">GPIO 47</td><td class="pin">TFT DC</td><td><span class="net" style="background:var(--accent)"></span>Display</td><td><span class="unverified confirmed">on hardware</span></td></tr>
+<tr><td class="pin">GPIO 14</td><td class="pin">TFT RST</td><td><span class="net" style="background:var(--accent)"></span>Display</td><td><span class="unverified confirmed">on hardware</span></td></tr>
+<tr><td class="pin">GPIO 45</td><td class="pin">TFT MOSI</td><td><span class="net" style="background:var(--accent)"></span>Display</td><td><span class="unverified confirmed">on hardware</span></td></tr>
+<tr><td class="pin">GPIO 46</td><td class="pin">TFT SCLK</td><td><span class="net" style="background:var(--accent)"></span>Display</td><td><span class="unverified confirmed">on hardware</span></td></tr>
+<tr><td class="pin">GPIO 39</td><td class="pin">SD CLK</td><td><span class="net" style="background:var(--net-ctl)"></span>SDMMC</td><td><span class="unverified confirmed">on hardware</span></td></tr>
+<tr><td class="pin">GPIO 38</td><td class="pin">SD CMD</td><td><span class="net" style="background:var(--net-ctl)"></span>SDMMC</td><td><span class="unverified confirmed">on hardware</span></td></tr>
+<tr><td class="pin">GPIO 40</td><td class="pin">SD D0</td><td><span class="net" style="background:var(--net-ctl)"></span>SDMMC</td><td><span class="unverified confirmed">on hardware</span></td></tr>
+<tr><td class="pin">GPIO 4</td><td class="pin">Ra-02 SCK</td><td><span class="net" style="background:var(--net-spi)"></span>LoRa SPI</td><td><span class="unverified">proposed</span></td></tr>
+<tr><td class="pin">GPIO 5</td><td class="pin">Ra-02 MISO</td><td><span class="net" style="background:var(--net-spi)"></span>LoRa SPI</td><td><span class="unverified">proposed</span></td></tr>
+<tr><td class="pin">GPIO 6</td><td class="pin">Ra-02 MOSI</td><td><span class="net" style="background:var(--net-spi)"></span>LoRa SPI</td><td><span class="unverified">proposed</span></td></tr>
+<tr><td class="pin">GPIO 7</td><td class="pin">Ra-02 NSS</td><td><span class="net" style="background:var(--net-spi)"></span>LoRa SPI</td><td><span class="unverified">proposed</span></td></tr>
+<tr><td class="pin">GPIO 41</td><td class="pin">Ra-02 RST</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td><span class="unverified">proposed</span></td></tr>
+<tr><td class="pin">GPIO 42</td><td class="pin">Ra-02 DIO0</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td><span class="unverified">proposed</span></td></tr>
+<tr><td class="pin">GPIO 15</td><td class="pin">GPS TX</td><td><span class="net" style="background:var(--net-uart)"></span>UART</td><td><span class="unverified">proposed</span></td></tr>
+<tr><td class="pin">GPIO 16</td><td class="pin">GPS RX</td><td><span class="net" style="background:var(--net-uart)"></span>UART</td><td><span class="unverified">proposed</span></td></tr>
+<tr><td class="pin">GPIO 17</td><td class="pin">Buzzer drive</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td><span class="unverified">proposed</span></td></tr>
+<tr><td class="pin">GPIO 18</td><td class="pin">LED DIN</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td><span class="unverified">proposed</span></td></tr>
+<tr><td class="pin">GPIO 1</td><td class="pin">GPS enable jumper</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td><span class="unverified">proposed</span></td></tr>
+<tr><td class="pin">GPIO 2</td><td class="pin">Button → GND</td><td><span class="net" style="background:var(--net-ctl)"></span>GPIO</td><td><span class="unverified">proposed</span></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="stop">
+<p><strong>Never assign GPIO 26–37 on this board.</strong> They carry the SPI flash and the OPI PSRAM. The LoRa pins above deliberately avoid them, and also avoid 19/20 (USB) and 43/44 (the serial console).</p>
+<p>GPIO 4–7 and 41–42 were chosen over the 8–18 range because those are the camera pins on the Freenove, and an earlier display attempt on 8–12 produced a white screen. The camera pins are free with no camera fitted, so the GPS, buzzer and LED sit there — but the timing-critical SPI does not.</p>
+</div>
+
+<h2>The power rail is the part that bites</h2>
+<p>At 18&nbsp;dBm the SX1278 draws well over 100&nbsp;mA in bursts that switch on in microseconds. A thin 3.3&nbsp;V run through perfboard cannot follow that edge, and the module browns out.</p>
+
+<div class="grid2">
+  <div class="card">
+    <h4>The symptom</h4>
+    <p>Receives perfectly. Resets or drops packets only when transmitting. Looks exactly like a mesh or protocol bug, and you will chase it through the firmware for days.</p>
+  </div>
+  <div class="card">
+    <h4>The fix</h4>
+    <p>470&nbsp;µF electrolytic plus a 100&nbsp;nF ceramic across the Ra-02's own 3.3&nbsp;V and GND pins, on the perfboard beside the module — not back at the DevKit.</p>
+  </div>
+  <div class="card">
+    <h4>Why the onboard C1/C2 are not enough</h4>
+    <p>Those handle high-frequency noise. They are far too small for the bulk current the amplifier pulls when it keys up. If yours were ever unpopulated, fit 100&nbsp;nF at C1 and 10&nbsp;µF at C2 as well.</p>
+  </div>
+  <div class="card">
+    <h4>Supply</h4>
+    <p>A USB power bank into the micro-USB is the right prototype answer: no regulator to design, rechargeable, and it is an 18650 anyway. Keep the 3.3&nbsp;V and GND runs to the radio short and fat.</p>
+  </div>
+</div>
+
+<h2>Wire list &#8212; trail node</h2>
+<p class="sub">One row per physical wire. Colours are a suggestion, but keeping red on 3.3&nbsp;V and black on ground is what lets you find a fault in two minutes instead of twenty.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th class="num">#</th><th>From</th><th>To</th><th>Colour</th></tr></thead>
+<tbody>
+<tr><td class="num">1</td><td class="pin">ESP32 3V3</td><td class="pin">Ra-02 3.3V</td><td>red</td></tr>
+<tr><td class="num">2</td><td class="pin">ESP32 GND</td><td class="pin">Ra-02 GND</td><td>black</td></tr>
+<tr><td class="num">3</td><td class="pin">ESP32 GPIO 18</td><td class="pin">Ra-02 SCK</td><td>green</td></tr>
+<tr><td class="num">4</td><td class="pin">ESP32 GPIO 19</td><td class="pin">Ra-02 MISO</td><td>green</td></tr>
+<tr><td class="num">5</td><td class="pin">ESP32 GPIO 23</td><td class="pin">Ra-02 MOSI</td><td>green</td></tr>
+<tr><td class="num">6</td><td class="pin">ESP32 GPIO 5</td><td class="pin">Ra-02 NSS</td><td>green</td></tr>
+<tr><td class="num">7</td><td class="pin">ESP32 GPIO 25</td><td class="pin">Ra-02 RST</td><td>yellow</td></tr>
+<tr><td class="num">8</td><td class="pin">ESP32 GPIO 27</td><td class="pin">Ra-02 DIO0</td><td>yellow</td></tr>
+<tr><td class="num">C1</td><td class="pin">470 &#181;F +</td><td class="pin">Ra-02 3.3V &nbsp;/&nbsp; &#8722; to Ra-02 GND</td><td>&#8212;</td></tr>
+<tr><td class="num">C2</td><td class="pin">100 nF</td><td class="pin">Ra-02 3.3V &#8594; Ra-02 GND</td><td>&#8212;</td></tr>
+<tr><td class="num">9</td><td class="pin">ESP32 3V3</td><td class="pin">GPS VCC</td><td>red</td></tr>
+<tr><td class="num">10</td><td class="pin">ESP32 GND</td><td class="pin">GPS GND</td><td>black</td></tr>
+<tr><td class="num">11</td><td class="pin">ESP32 GPIO 16</td><td class="pin">GPS <strong>TX</strong></td><td>blue</td></tr>
+<tr><td class="num">12</td><td class="pin">ESP32 GPIO 17</td><td class="pin">GPS <strong>RX</strong></td><td>blue</td></tr>
+<tr><td class="num">13</td><td class="pin">ESP32 GPIO 13</td><td class="pin">2-pin header, pin 1</td><td>white</td></tr>
+<tr><td class="num">14</td><td class="pin">2-pin header, pin 2</td><td class="pin">GND</td><td>black</td></tr>
+<tr><td class="num">15</td><td class="pin">ESP32 GPIO 26</td><td class="pin">1 k&#937; &#8594; BC547 base</td><td>yellow</td></tr>
+<tr><td class="num">16</td><td class="pin">BC547 emitter</td><td class="pin">GND</td><td>black</td></tr>
+<tr><td class="num">17</td><td class="pin">BC547 collector</td><td class="pin">Buzzer &#8722;</td><td>yellow</td></tr>
+<tr><td class="num">18</td><td class="pin">ESP32 5V (VIN)</td><td class="pin">Buzzer +</td><td>orange</td></tr>
+<tr><td class="num">19</td><td class="pin">ESP32 GPIO 4</td><td class="pin">SOS button, leg A</td><td>white</td></tr>
+<tr><td class="num">20</td><td class="pin">SOS button, leg B</td><td class="pin">GND</td><td>black</td></tr>
+<tr><td class="num">21</td><td class="pin">ESP32 3V3</td><td class="pin">LED VCC</td><td>red</td></tr>
+<tr><td class="num">22</td><td class="pin">ESP32 GND</td><td class="pin">LED GND</td><td>black</td></tr>
+<tr><td class="num">23</td><td class="pin">ESP32 GPIO 32</td><td class="pin">330 &#937; &#8594; LED DIN</td><td>yellow</td></tr>
+<tr><td class="num">C3</td><td class="pin">100 nF</td><td class="pin">LED VCC &#8594; LED GND</td><td>&#8212;</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<p><strong>Wires 11 and 12 are the classic mistake.</strong> UART crosses over: the ESP32's receive pin takes the GPS's <em>transmit</em>. If you get no NMEA at all, swap these two before suspecting anything else.</p>
+<p><strong>Battery build only:</strong> battery + &#8594; 100 k&#937; &#8594; junction, junction &#8594; 100 k&#937; &#8594; GND, junction &#8594; GPIO 33, with 100 nF from junction to GND. Skip all of it on a power bank.</p>
+</div>
+
+<h2>Wire list &#8212; Guide node</h2>
+<p class="sub">The microSD is on the Freenove board already, so there is nothing to wire for it. The backlight is tied high, which is why the display draws current continuously and the old power budget is stale.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th class="num">#</th><th>From</th><th>To</th><th>Colour</th></tr></thead>
+<tbody>
+<tr><td class="num">1</td><td class="pin">S3 3V3</td><td class="pin">TFT VCC</td><td>red</td></tr>
+<tr><td class="num">2</td><td class="pin">S3 GND</td><td class="pin">TFT GND</td><td>black</td></tr>
+<tr><td class="num">3</td><td class="pin">S3 3V3</td><td class="pin">TFT LED (backlight)</td><td>red</td></tr>
+<tr><td class="num">4</td><td class="pin">S3 GPIO 21</td><td class="pin">TFT CS</td><td>violet</td></tr>
+<tr><td class="num">5</td><td class="pin">S3 GPIO 47</td><td class="pin">TFT DC</td><td>violet</td></tr>
+<tr><td class="num">6</td><td class="pin">S3 GPIO 14</td><td class="pin">TFT RST</td><td>violet</td></tr>
+<tr><td class="num">7</td><td class="pin">S3 GPIO 45</td><td class="pin">TFT MOSI / SDI</td><td>violet</td></tr>
+<tr><td class="num">8</td><td class="pin">S3 GPIO 46</td><td class="pin">TFT SCLK</td><td>violet</td></tr>
+<tr><td class="num">9</td><td class="pin">S3 3V3</td><td class="pin">Ra-02 3.3V</td><td>red</td></tr>
+<tr><td class="num">10</td><td class="pin">S3 GND</td><td class="pin">Ra-02 GND</td><td>black</td></tr>
+<tr><td class="num">11</td><td class="pin">S3 GPIO 4</td><td class="pin">Ra-02 SCK</td><td>green</td></tr>
+<tr><td class="num">12</td><td class="pin">S3 GPIO 5</td><td class="pin">Ra-02 MISO</td><td>green</td></tr>
+<tr><td class="num">13</td><td class="pin">S3 GPIO 6</td><td class="pin">Ra-02 MOSI</td><td>green</td></tr>
+<tr><td class="num">14</td><td class="pin">S3 GPIO 7</td><td class="pin">Ra-02 NSS</td><td>green</td></tr>
+<tr><td class="num">15</td><td class="pin">S3 GPIO 41</td><td class="pin">Ra-02 RST</td><td>yellow</td></tr>
+<tr><td class="num">16</td><td class="pin">S3 GPIO 42</td><td class="pin">Ra-02 DIO0</td><td>yellow</td></tr>
+<tr><td class="num">C1</td><td class="pin">470 &#181;F +</td><td class="pin">Ra-02 3.3V &nbsp;/&nbsp; &#8722; to Ra-02 GND</td><td>&#8212;</td></tr>
+<tr><td class="num">C2</td><td class="pin">100 nF</td><td class="pin">Ra-02 3.3V &#8594; Ra-02 GND</td><td>&#8212;</td></tr>
+<tr><td class="num">17</td><td class="pin">S3 3V3</td><td class="pin">GPS VCC</td><td>red</td></tr>
+<tr><td class="num">18</td><td class="pin">S3 GND</td><td class="pin">GPS GND</td><td>black</td></tr>
+<tr><td class="num">19</td><td class="pin">S3 GPIO 15</td><td class="pin">GPS <strong>TX</strong></td><td>blue</td></tr>
+<tr><td class="num">20</td><td class="pin">S3 GPIO 16</td><td class="pin">GPS <strong>RX</strong></td><td>blue</td></tr>
+<tr><td class="num">21</td><td class="pin">S3 GPIO 1</td><td class="pin">2-pin header, pin 1</td><td>white</td></tr>
+<tr><td class="num">22</td><td class="pin">2-pin header, pin 2</td><td class="pin">GND</td><td>black</td></tr>
+<tr><td class="num">23</td><td class="pin">S3 GPIO 17</td><td class="pin">1 k&#937; &#8594; BC547 base</td><td>yellow</td></tr>
+<tr><td class="num">24</td><td class="pin">BC547 emitter</td><td class="pin">GND</td><td>black</td></tr>
+<tr><td class="num">25</td><td class="pin">BC547 collector</td><td class="pin">Buzzer &#8722;</td><td>yellow</td></tr>
+<tr><td class="num">26</td><td class="pin">S3 5V</td><td class="pin">Buzzer +</td><td>orange</td></tr>
+<tr><td class="num">27</td><td class="pin">S3 3V3</td><td class="pin">LED VCC</td><td>red</td></tr>
+<tr><td class="num">28</td><td class="pin">S3 GND</td><td class="pin">LED GND</td><td>black</td></tr>
+<tr><td class="num">29</td><td class="pin">S3 GPIO 18</td><td class="pin">330 &#937; &#8594; LED DIN</td><td>yellow</td></tr>
+<tr><td class="num">30</td><td class="pin">S3 GPIO 2</td><td class="pin">Button, leg A</td><td>white</td></tr>
+<tr><td class="num">31</td><td class="pin">Button, leg B</td><td class="pin">GND</td><td>black</td></tr>
+<tr><td class="num">C3</td><td class="pin">100 nF</td><td class="pin">LED VCC &#8594; LED GND</td><td>&#8212;</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Bring-up order</h2>
+<p class="sub">Each step proves one thing. Do not skip ahead — a fault found at step 6 with everything connected is four times the work.</p>
+<ol class="steps">
+  <li><strong>Antenna first.</strong> IPEX pigtail and the 433&nbsp;MHz whip onto the Ra-02 before it sees power, every time.</li>
+  <li><strong>Continuity, before power.</strong> Meter every module pad to its GPIO, and check that no two adjacent pins are connected. Five minutes of beeping against hours of debugging.</li>
+  <li><strong>Power alone.</strong> 3.3&nbsp;V present at the Ra-02 and GPS pins, nothing hot, correct current draw at idle.</li>
+  <li><strong>Receive only.</strong> Bring the radio up and listen. Receiving cannot damage the amplifier; transmitting into a bad antenna connection can.</li>
+  <li><strong>Transmit, two nodes.</strong> Then watch for resets — this is where a missing bulk capacitor shows itself.</li>
+  <li><strong>Log RSSI against distance and write it down.</strong> Phase 1 calls for passive RSSI logging from day one, and that dataset is what tells you whether 433&nbsp;MHz covers a trekking group.</li>
+</ol>
+
+<h2>Still open</h2>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Item</th><th>Where it stands</th></tr></thead>
+<tbody>
+<tr><td>Guide LoRa SPI pins</td><td>Proposed above, never wired. The one genuinely unvalidated block on this page — check them against your board's printed pinout before soldering.</td></tr>
+<tr><td>Transmit power</td><td>Build runs at the module's full 18&nbsp;dBm. India's licence-exempt limit at 433&nbsp;MHz is 10&nbsp;mW e.r.p. under G.S.R. 347(E); characterise range at both so the report can state each honestly.</td></tr>
+<tr><td>Battery</td><td>USB power bank for now. The GPIO 33 divider only matters once a cell is wired in.</td></tr>
+<tr><td>Enclosure</td><td>Measure after everything is on perfboard. The 17.3&nbsp;cm whip, not the board, is the biggest thing in the box.</td></tr>
+</tbody>
+</table>
+</div>
+
+<footer class="foot">
+  DishaDoot Layer 1 · trail node on ESP32 DevKit-C, Guide on Freenove ESP32-S3 · pin maps marked "proposed" have not been wired.
+</footer>
+
+</div>
+</body>
+</html>
